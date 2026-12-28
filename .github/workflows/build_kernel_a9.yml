@@ -141,5 +141,6 @@ jobs:
           [ -f out/8189fs.ko ] && FILES+=(out/8189fs.ko)
           [ -f out/dtb/gxl_p212_2g.dtb ] && FILES+=(out/dtb/gxl_p212_2g.dtb)
           gh release create "$TAG" "${FILES[@]}" \
+            --repo "${{ github.repository }}" \
             --title "Amlogic S905X Kernel ${KERNEL_RELEASE} (Run #${{ github.run_number }})" \
             --notes-file out/RELEASE_NOTES.md
