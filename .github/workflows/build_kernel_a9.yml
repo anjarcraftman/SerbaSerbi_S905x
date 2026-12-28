@@ -36,9 +36,11 @@ jobs:
       contents: write
     steps:
       - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
             bc bison build-essential device-tree-compiler flex git \
             gcc-aarch64-linux-gnu libssl-dev libelf-dev python3 kmod cpio
 
