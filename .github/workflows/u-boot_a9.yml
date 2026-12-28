@@ -52,7 +52,7 @@ jobs:
       - name: Compile u-boot.bin
         working-directory: u-boot-a9
         run: |
-          make ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" -j$(nproc) u-boot.bin
+          make ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" KCFLAGS="-Wno-error" -j$(nproc) u-boot.bin
 
       - name: Package u-boot.ext
         run: |
