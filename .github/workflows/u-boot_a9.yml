@@ -38,8 +38,8 @@ jobs:
           for v in 6 7 8 9 10 11 12 13; do
             [ -f "include/linux/compiler-gcc${v}.h" ] || cp "$SRC_HDR" "include/linux/compiler-gcc${v}.h"
           done
-          # Hapus -Werror di semua Makefile agar warning GCC 11 tidak menghentikan build
-          find . -name 'Makefile*' -o -name '*.mk' | xargs -r sed -i 's/-Werror[^ ]*//g'
+          # Ganti -Werror dengan -Wno-error tanpa memotong tanda kurung ')' di $(call ...)
+          find . -name 'Makefile*' -o -name '*.mk' | xargs -r sed -i 's/-Werror[^ )]*/-Wno-error/g'
 
       - name: Configure for chainload (CONFIG_SYS_TEXT_BASE=0x01000000)
         working-directory: u-boot-a9
