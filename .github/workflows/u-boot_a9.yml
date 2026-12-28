@@ -10,7 +10,7 @@ on:
       uboot_branch:
         description: "Git branch"
         required: true
-        default: "khadas-vim-pie"
+        default: "khadas-vims-pie"
       defconfig:
         description: "Board defconfig"
         required: true
