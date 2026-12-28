@@ -31,10 +31,18 @@ jobs:
         run: |
           git clone --depth=1 -b "${{ inputs.uboot_branch }}" "${{ inputs.uboot_repo }}" u-boot-a9
 
+      - name: Patch GCC 11 header compatibility
+        working-directory: u-boot-a9
+        run: |
+          SRC_HDR=$(ls include/linux/compiler-gcc*.h | sort -V | tail -n 1)
+          for v in 6 7 8 9 10 11 12 13; do
+            [ -f "include/linux/compiler-gcc${v}.h" ] || cp "$SRC_HDR" "include/linux/compiler-gcc${v}.h"
+          done
+
       - name: Configure for chainload (CONFIG_SYS_TEXT_BASE=0x01000000)
         working-directory: u-boot-a9
         run: |
-          make ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- "${{ inputs.defconfig }}"
+          make ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" "${{ inputs.defconfig }}"
           # Pastikan load address sesuai target chainload (go 0x1000000)
           sed -i 's/^CONFIG_SYS_TEXT_BASE=.*/CONFIG_SYS_TEXT_BASE=0x01000000/' .config || true
           grep -q '^CONFIG_SYS_TEXT_BASE=' .config || echo 'CONFIG_SYS_TEXT_BASE=0x01000000' >> .config
@@ -42,7 +50,7 @@ jobs:
       - name: Compile u-boot.bin
         working-directory: u-boot-a9
         run: |
-          make ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
+          make ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" -j$(nproc)
 
       - name: Package u-boot.ext
         run: |
