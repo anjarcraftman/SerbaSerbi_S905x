@@ -1,0 +1,60 @@
+name: Build Amlogic U-Boot Android 9 (u-boot.ext for HG680P Chainload)
+
+on:
+  workflow_dispatch:
+    inputs:
+      uboot_repo:
+        description: "Amlogic U-Boot Git repository (Android 9 / GXL)"
+        required: true
+        default: "https://github.com/khadas/u-boot.git"
+      uboot_branch:
+        description: "Git branch"
+        required: true
+        default: "khadas-vim-pie"
+      defconfig:
+        description: "Board defconfig"
+        required: true
+        default: "kvim_defconfig"
+
+jobs:
+  build-uboot-ext:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential device-tree-compiler flex git \
+            gcc-aarch64-linux-gnu gcc-arm-none-eabi libssl-dev python3
+
+      - name: Clone Amlogic U-Boot Android 9 source
+        run: |
+          git clone --depth=1 -b "${{ inputs.uboot_branch }}" "${{ inputs.uboot_repo }}" u-boot-a9
+
+      - name: Configure for chainload (CONFIG_SYS_TEXT_BASE=0x01000000)
+        working-directory: u-boot-a9
+        run: |
+          make ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- "${{ inputs.defconfig }}"
+          # Pastikan load address sesuai target chainload (go 0x1000000)
+          sed -i 's/^CONFIG_SYS_TEXT_BASE=.*/CONFIG_SYS_TEXT_BASE=0x01000000/' .config || true
+          grep -q '^CONFIG_SYS_TEXT_BASE=' .config || echo 'CONFIG_SYS_TEXT_BASE=0x01000000' >> .config
+
+      - name: Compile u-boot.bin
+        working-directory: u-boot-a9
+        run: |
+          make ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc)
+
+      - name: Package u-boot.ext
+        run: |
+          mkdir -p out
+          cp u-boot-a9/u-boot.bin out/u-boot.ext
+          ls -lh out/u-boot.ext
+          sha256sum out/u-boot.ext > out/SHA256.txt
+
+      - name: Upload u-boot.ext artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hg680p-uboot-a9-chainload
+          path: |
+            out/u-boot.ext
+            out/SHA256.txt
