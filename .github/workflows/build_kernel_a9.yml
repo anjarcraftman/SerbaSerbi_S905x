@@ -1,0 +1,107 @@
+name: Build Amlogic Kernel 4.9 Android 9
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_repo:
+        description: "Amlogic Kernel 4.9 Git repository (Android 9 / GXL)"
+        required: true
+        default: "https://github.com/khadas/linux.git"
+      kernel_branch:
+        description: "Git branch"
+        required: true
+        default: "khadas-vims-pie"
+      defconfig:
+        description: "Kernel defconfig"
+        required: true
+        default: "kvim_android_defconfig"
+      localversion:
+        description: "Suffix nama kernel (contoh: -anjay -> 4.9.xx-anjay)"
+        required: true
+        default: "-anjay"
+      build_rtl8189fs:
+        description: "Compile out-of-tree driver 8189fs.ko (RTL8189FTV)"
+        type: boolean
+        required: true
+        default: true
+      rtl8189fs_ref:
+        description: "Tag/branch repo Driver_rtl8189fs_for_HG680P_Wifion"
+        required: true
+        default: "v1.0.6"
+
+jobs:
+  build-kernel-a9:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential device-tree-compiler flex git \
+            gcc-aarch64-linux-gnu libssl-dev libelf-dev python3 kmod cpio
+
+      - name: Clone Amlogic Kernel 4.9 Android 9 source
+        run: |
+          git clone --depth=1 -b "${{ inputs.kernel_branch }}" "${{ inputs.kernel_repo }}" kernel-a9
+
+      - name: Configure Kernel 4.9 (ARM64 + extra features)
+        working-directory: kernel-a9
+        run: |
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" "${{ inputs.defconfig }}"
+          # Set nama kernel menjadi 4.9.xx-anjay (tanpa hash git otomatis)
+          scripts/config --set-str CONFIG_LOCALVERSION "${{ inputs.localversion }}"
+          scripts/config --disable CONFIG_LOCALVERSION_AUTO
+          # Pastikan fitur TUN (VPN/Tailscale) aktif
+          scripts/config --enable CONFIG_TUN || true
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" olddefconfig
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" kernelrelease
+
+      - name: Compile Image.gz, modules & GXL DTBs
+        working-directory: kernel-a9
+        run: |
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" \
+            KCFLAGS="-Wno-error" -j$(nproc) Image.gz modules dtbs
+
+      - name: Build out-of-tree RTL8189FS driver (8189fs.ko)
+        if: ${{ inputs.build_rtl8189fs }}
+        run: |
+          git clone --depth=1 -b "${{ inputs.rtl8189fs_ref }}" \
+            https://github.com/elsangithub/Driver_rtl8189fs_for_HG680P_Wifion.git rtl8189fs
+          cd rtl8189fs
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            KSRC="$PWD/../kernel-a9" \
+            KCFLAGS="-Wno-error" \
+            -j$(nproc) modules || {
+              echo "::warning::Build 8189fs.ko gagal pada Kernel 4.9 (cek kompatibilitas cfg80211)."
+              exit 0
+            }
+          if [ -f 8189fs.ko ]; then
+            modinfo 8189fs.ko | grep -E 'filename|vermagic|depends' || true
+          fi
+
+      - name: Package Kernel, DTB & Modules
+        run: |
+          mkdir -p out/dtb out/modules
+          cp kernel-a9/arch/arm64/boot/Image.gz out/
+          find kernel-a9/arch/arm64/boot/dts/amlogic -name '*gxl*p212*.dtb' -exec cp {} out/dtb/ \;
+          make -C kernel-a9 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            INSTALL_MOD_PATH="$PWD/out/modules" modules_install
+          if [ -f rtl8189fs/8189fs.ko ]; then
+            cp rtl8189fs/8189fs.ko out/
+          fi
+          tar -czf out/modules.tar.gz -C out/modules .
+          rm -rf out/modules
+          ls -lh out/ out/dtb/
+          (cd out && sha256sum Image.gz modules.tar.gz $([ -f 8189fs.ko ] && echo 8189fs.ko) > SHA256.txt)
+
+      - name: Upload Kernel 4.9 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hg680p-kernel-4.9-a9
+          path: |
+            out/Image.gz
+            out/dtb/
+            out/modules.tar.gz
+            out/8189fs.ko
+            out/SHA256.txt
+          if-no-files-found: ignore
