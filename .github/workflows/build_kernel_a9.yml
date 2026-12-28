@@ -14,7 +14,7 @@ on:
       defconfig:
         description: "Kernel defconfig"
         required: true
-        default: "kvim_android_defconfig"
+        default: "kvim_defconfig"
       localversion:
         description: "Suffix nama kernel (contoh: -anjay -> 4.9.xx-anjay)"
         required: true
