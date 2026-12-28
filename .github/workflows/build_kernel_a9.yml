@@ -32,6 +32,8 @@ on:
 jobs:
   build-kernel-a9:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - name: Install build dependencies
         run: |
@@ -54,13 +56,15 @@ jobs:
           # Pastikan fitur TUN (VPN/Tailscale) aktif
           scripts/config --enable CONFIG_TUN || true
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" olddefconfig
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" kernelrelease
+          KREL=$(make -s ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" kernelrelease)
+          echo "KERNEL_RELEASE=${KREL}" >> "$GITHUB_ENV"
+          echo "Kernel release: ${KREL}"
 
-      - name: Compile Image.gz, modules & GXL DTBs
+      - name: Compile Image.gz, modules & GXL P212 2GB DTB
         working-directory: kernel-a9
         run: |
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" \
-            KCFLAGS="-Wno-error" -j$(nproc) Image.gz modules dtbs
+            KCFLAGS="-Wno-error" -j$(nproc) Image.gz modules amlogic/gxl_p212_2g.dtb
 
       - name: Build out-of-tree RTL8189FS driver (8189fs.ko)
         if: ${{ inputs.build_rtl8189fs }}
@@ -68,6 +72,8 @@ jobs:
           git clone --depth=1 -b "${{ inputs.rtl8189fs_ref }}" \
             https://github.com/elsangithub/Driver_rtl8189fs_for_HG680P_Wifion.git rtl8189fs
           cd rtl8189fs
+          # Fix recursive ccflags-y <-> EXTRA_CFLAGS di Kernel 4.9 scripts/Makefile.lib
+          sed -i 's/^EXTRA_CFLAGS += \$(ccflags-y)/# EXTRA_CFLAGS += $(ccflags-y)/' Makefile
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             KSRC="$PWD/../kernel-a9" \
             KCFLAGS="-Wno-error" \
@@ -97,7 +103,7 @@ jobs:
       - name: Upload Kernel 4.9 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: hg680p-kernel-4.9-a9
+          name: s905x-kernel-4.9-a9
           path: |
             out/Image.gz
             out/dtb/
@@ -105,3 +111,33 @@ jobs:
             out/8189fs.ko
             out/SHA256.txt
           if-no-files-found: ignore
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="s905x-kernel-${KERNEL_RELEASE}-r${{ github.run_number }}"
+          cat << 'EOF' > out/RELEASE_NOTES.md
+          ## Amlogic S905X (GXL) Linux Kernel 4.9 - Android 9
+
+          Build kernel Linux 4.9 untuk perangkat berbasis SoC Amlogic S905X (GXL / P212, RAM 2 GB) dengan modul Wi-Fi Realtek RTL8189FS/FTV (`8189fs.ko`).
+
+          ### Informasi Build
+          - Kernel Release: `${KERNEL_RELEASE}`
+          - Defconfig: `${{ inputs.defconfig }}`
+          - Driver Wi-Fi: `8189fs.ko` (referensi `${{ inputs.rtl8189fs_ref }}`)
+
+          ### Catatan Implementasi Perangkat (DTB)
+          Kernel (`Image.gz`) dan modul (`8189fs.ko`, `modules.tar.gz`) ini bersifat universal untuk FiberHome HG680-P dan ZTE ZXV10 B860H V2. Perbedaan utama pada kedua perangkat terletak pada konfigurasi pin GPIO reset Wi-Fi di dalam Device Tree Blob (DTB):
+          - FiberHome HG680-P: offset GPIO reset Wi-Fi `0x55`
+          - ZTE ZXV10 B860H V2: offset GPIO reset Wi-Fi `0x4c`
+
+          Penyesuaian dapat dilakukan langsung pada berkas DTB masing-masing perangkat tanpa perlu melakukan kompilasi ulang kernel.
+          EOF
+          sed -i "s/^          //; s/\${KERNEL_RELEASE}/${KERNEL_RELEASE}/g" out/RELEASE_NOTES.md
+          FILES=(out/Image.gz out/modules.tar.gz out/SHA256.txt)
+          [ -f out/8189fs.ko ] && FILES+=(out/8189fs.ko)
+          [ -f out/dtb/gxl_p212_2g.dtb ] && FILES+=(out/dtb/gxl_p212_2g.dtb)
+          gh release create "$TAG" "${FILES[@]}" \
+            --title "Amlogic S905X Kernel ${KERNEL_RELEASE} (Run #${{ github.run_number }})" \
+            --notes-file out/RELEASE_NOTES.md
