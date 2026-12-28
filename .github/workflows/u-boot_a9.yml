@@ -43,9 +43,11 @@ jobs:
         working-directory: u-boot-a9
         run: |
           make ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" "${{ inputs.defconfig }}"
+          CFG_FILE="build/.config"
+          [ -f "$CFG_FILE" ] || CFG_FILE=".config"
           # Pastikan load address sesuai target chainload (go 0x1000000)
-          sed -i 's/^CONFIG_SYS_TEXT_BASE=.*/CONFIG_SYS_TEXT_BASE=0x01000000/' .config || true
-          grep -q '^CONFIG_SYS_TEXT_BASE=' .config || echo 'CONFIG_SYS_TEXT_BASE=0x01000000' >> .config
+          sed -i 's/^CONFIG_SYS_TEXT_BASE=.*/CONFIG_SYS_TEXT_BASE=0x01000000/' "$CFG_FILE" || true
+          grep -q '^CONFIG_SYS_TEXT_BASE=' "$CFG_FILE" || echo 'CONFIG_SYS_TEXT_BASE=0x01000000' >> "$CFG_FILE"
 
       - name: Compile u-boot.bin
         working-directory: u-boot-a9
@@ -55,7 +57,11 @@ jobs:
       - name: Package u-boot.ext
         run: |
           mkdir -p out
-          cp u-boot-a9/u-boot.bin out/u-boot.ext
+          if [ -f u-boot-a9/build/u-boot.bin ]; then
+            cp u-boot-a9/build/u-boot.bin out/u-boot.ext
+          else
+            cp u-boot-a9/u-boot.bin out/u-boot.ext
+          fi
           ls -lh out/u-boot.ext
           sha256sum out/u-boot.ext > out/SHA256.txt
 
