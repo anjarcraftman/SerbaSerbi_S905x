@@ -113,6 +113,13 @@ jobs:
                   print(f"Bypassed {n} remaining SMC call(s) in {fp}")
                   other_patched += n
           print(f"Total other hdmitx SMC calls bypassed: {other_patched}")
+
+          # Fix aml_dai_spdif_probe hardlockup saat boot: lewati aml_spdif_play(0) dini agar ALSA soundcard tetap terdaftar
+          spdif = pathlib.Path("sound/soc/amlogic/meson/spdif_dai.c")
+          stxt = spdif.read_text()
+          assert "\taml_spdif_play(0);" in stxt, "aml_spdif_play(0) not found in spdif_dai.c"
+          spdif.write_text(stxt.replace("\taml_spdif_play(0);", "\t/* aml_spdif_play(0); bypassed at probe to prevent early boot lockup */", 1))
+          print("Patched sound/soc/amlogic/meson/spdif_dai.c: skipped early aml_spdif_play(0)")
           PY
 
       - name: Configure Kernel 4.9 (ARM64 + extra features)
@@ -124,11 +131,12 @@ jobs:
           # Set nama kernel sesuai input localversion (kosong = 4.9.113 murni)
           scripts/config --set-str CONFIG_LOCALVERSION "${{ inputs.localversion }}"
           scripts/config --disable CONFIG_LOCALVERSION_AUTO
-          # Pastikan fitur TUN (VPN/Tailscale) aktif
+          # Pastikan fitur TUN (VPN/Tailscale) & USB Bluetooth Dongle aktif
           scripts/config --enable CONFIG_TUN || true
-          # Lewati driver BL31 SMC, HDMI-CEC, SPDIF, HDCP, dan WDT via built-in cmdline
+          scripts/config --enable CONFIG_BT_HCIBTUSB || true
+          # Lewati driver BL31 SMC, HDMI-CEC, HDCP, dan WDT via built-in cmdline (aml_dai_spdif_init aktif setelah patch spdif_dai.c)
           scripts/config --enable CONFIG_CMDLINE_EXTEND || true
-          scripts/config --set-str CONFIG_CMDLINE "initcall_blacklist=meson_cpuinfo_init,meson_securitykey_init,meson_pm_init,cec_init,aml_dai_spdif_init,aml_wdt_driver_init,hdmitx_hdcp_init"
+          scripts/config --set-str CONFIG_CMDLINE "initcall_blacklist=meson_cpuinfo_init,meson_securitykey_init,meson_pm_init,cec_init,aml_wdt_driver_init,hdmitx_hdcp_init"
           # Nonaktifkan hardware watchdog agar tidak reset saat boot
           scripts/config --disable CONFIG_AMLOGIC_GX_WDT || true
           scripts/config --disable CONFIG_AMLOGIC_WATCHDOG || true
