@@ -53,7 +53,7 @@ jobs:
         run: |
           git clone --depth=1 -b "${{ inputs.kernel_branch }}" "${{ inputs.kernel_repo }}" kernel-a9
 
-      - name: Patch hdmitx BL31 SMC calls for Android 6.0.1 BL31 compatibility
+      - name: Patch hdmitx HDCP BL31 SMC calls (keep DWC register SMC intact)
         working-directory: kernel-a9
         run: |
           python3 - << 'PY'
@@ -66,12 +66,16 @@ jobs:
               txt = p.read_text(errors="ignore")
               if "arm_smccc_smc" not in txt:
                   continue
-              new_txt, n = pat.subn(r'memset(&\1, 0, sizeof(\1)); /* bypassed BL31 SMC for A6 BL31 */', txt)
+              # JANGAN sentuh mach_reg.c (hdmitx_rd_reg/hdmitx_wr_reg butuh SMC untuk akses register DWC HDMI!)
+              if p.name == "mach_reg.c":
+                  print(f"Skipping DWC register SMC in {p}")
+                  continue
+              new_txt, n = pat.subn(r'memset(&\1, 0, sizeof(\1)); /* bypassed HDCP BL31 SMC for A6 BL31 */', txt)
               if n > 0:
                   p.write_text(new_txt)
                   print(f"Patched {n} arm_smccc_smc call(s) in {p}")
                   patched += n
-          print(f"Total hdmitx SMC calls bypassed: {patched}")
+          print(f"Total hdmitx HDCP SMC calls bypassed: {patched}")
           PY
 
       - name: Configure Kernel 4.9 (ARM64 + extra features)
