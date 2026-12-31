@@ -126,9 +126,9 @@ jobs:
           scripts/config --disable CONFIG_LOCALVERSION_AUTO
           # Pastikan fitur TUN (VPN/Tailscale) aktif
           scripts/config --enable CONFIG_TUN || true
-          # Lewati driver BL31 SMC, HDMI-CEC, SPDIF, HDCP, dan WDT via built-in cmdline
+          # Lewati driver BL31 SMC, HDMI-CEC, HDCP, dan WDT via built-in cmdline (aml_dai_spdif_init diaktifkan lagi untuk Audio HDMI)
           scripts/config --enable CONFIG_CMDLINE_EXTEND || true
-          scripts/config --set-str CONFIG_CMDLINE "initcall_blacklist=meson_cpuinfo_init,meson_securitykey_init,meson_pm_init,cec_init,aml_dai_spdif_init,aml_wdt_driver_init,hdmitx_hdcp_init"
+          scripts/config --set-str CONFIG_CMDLINE "initcall_blacklist=meson_cpuinfo_init,meson_securitykey_init,meson_pm_init,cec_init,aml_wdt_driver_init,hdmitx_hdcp_init"
           # Nonaktifkan hardware watchdog agar tidak reset saat boot
           scripts/config --disable CONFIG_AMLOGIC_GX_WDT || true
           scripts/config --disable CONFIG_AMLOGIC_WATCHDOG || true
@@ -151,6 +151,8 @@ jobs:
           cd rtl8189fs
           # Fix recursive ccflags-y <-> EXTRA_CFLAGS di Kernel 4.9 scripts/Makefile.lib
           sed -i 's/^EXTRA_CFLAGS += \$(ccflags-y)/# EXTRA_CFLAGS += $(ccflags-y)/' Makefile
+          # Aktifkan CONFIG_CONCURRENT_MODE=y agar 8189fs.ko membuat wlan0 + p2p0 untuk wpa_supplicant Android 9
+          sed -i 's/^CONFIG_CONCURRENT_MODE\s*=\s*n/CONFIG_CONCURRENT_MODE = y/' Makefile
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             KSRC="$PWD/../kernel-a9" \
             KCFLAGS="-Wno-error" \
@@ -220,30 +222,38 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="s905x-kernel-${KERNEL_RELEASE}-r${{ github.run_number }}"
+          TAG="s905x-kernel-${KERNEL_RELEASE}"
           cat << 'EOF' > out/RELEASE_NOTES.md
           ## Amlogic S905X (GXL) Linux Kernel 4.9 - Android 9
 
-          Build kernel Linux 4.9 untuk perangkat berbasis SoC Amlogic S905X (GXL / P212, RAM 2 GB) dengan modul Wi-Fi Realtek RTL8189FS/FTV (`8189fs.ko`).
+          Build kernel Linux 4.9 untuk perangkat berbasis SoC Amlogic S905X (GXL / P212, RAM 2 GB) dengan modul GPU Mali-450 (`mali.ko` r8p0 + Android Sync Fence) dan Wi-Fi Realtek RTL8189FS/FTV (`8189fs.ko` + concurrent mode).
 
           ### Informasi Build
           - Kernel Release: `${KERNEL_RELEASE}`
           - Defconfig: `${{ inputs.defconfig }}`
-          - Driver Wi-Fi: `8189fs.ko` (referensi `${{ inputs.rtl8189fs_ref }}`)
+          - Driver GPU: `mali.ko` (`utgard/r8p0`, `CONFIG_MALI_DMA_BUF_FENCE=y`)
+          - Driver Wi-Fi: `8189fs.ko` (referensi `${{ inputs.rtl8189fs_ref }}`, `CONFIG_CONCURRENT_MODE=y`)
+          - Display HDMI: Direct MMIO `0xc883a000` (kompatibel BL31 Android 6.0.1)
 
           ### Catatan Implementasi Perangkat (DTB)
-          Kernel (`Image.gz`) dan modul (`8189fs.ko`, `modules.tar.gz`) ini bersifat universal untuk FiberHome HG680-P dan ZTE ZXV10 B860H V2. Perbedaan utama pada kedua perangkat terletak pada konfigurasi pin GPIO reset Wi-Fi di dalam Device Tree Blob (DTB):
+          Kernel (`Image.gz`) dan modul (`mali.ko`, `8189fs.ko`, `modules.tar.gz`) ini bersifat universal untuk FiberHome HG680-P dan ZTE ZXV10 B860H V2. Perbedaan utama pada kedua perangkat terletak pada konfigurasi pin GPIO reset Wi-Fi di dalam Device Tree Blob (DTB):
           - FiberHome HG680-P: offset GPIO reset Wi-Fi `0x55`
           - ZTE ZXV10 B860H V2: offset GPIO reset Wi-Fi `0x4c`
 
           Penyesuaian dapat dilakukan langsung pada berkas DTB masing-masing perangkat tanpa perlu melakukan kompilasi ulang kernel.
           EOF
           sed -i "s/^          //; s/\${KERNEL_RELEASE}/${KERNEL_RELEASE}/g" out/RELEASE_NOTES.md
-          FILES=(out/Image.gz out/modules.tar.gz out/SHA256.txt)
-          [ -f out/8189fs.ko ] && FILES+=(out/8189fs.ko)
-          [ -f out/mali.ko ] && FILES+=(out/mali.ko)
-          [ -f out/dtb/gxl_p212_2g.dtb ] && FILES+=(out/dtb/gxl_p212_2g.dtb)
-          gh release create "$TAG" "${FILES[@]}" \
+          ZIP_FILE="out/s905x-kernel-${KERNEL_RELEASE}.zip"
+          python3 -m zipfile -c "$ZIP_FILE" \
+            out/Image.gz \
+            out/modules.tar.gz \
+            out/SHA256.txt \
+            $([ -f out/8189fs.ko ] && echo out/8189fs.ko) \
+            $([ -f out/mali.ko ] && echo out/mali.ko) \
+            $([ -f out/dtb/gxl_p212_2g.dtb ] && echo out/dtb/gxl_p212_2g.dtb)
+          # Jika tag sudah ada, hapus release & tag lama agar tetap 1 release bersih
+          gh release delete "$TAG" --repo "${{ github.repository }}" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$TAG" "$ZIP_FILE" \
             --repo "${{ github.repository }}" \
-            --title "Amlogic S905X Kernel ${KERNEL_RELEASE} (Run #${{ github.run_number }})" \
+            --title "Amlogic S905X Kernel ${KERNEL_RELEASE}" \
             --notes-file out/RELEASE_NOTES.md
