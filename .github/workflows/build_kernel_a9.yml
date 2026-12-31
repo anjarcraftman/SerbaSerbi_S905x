@@ -53,6 +53,27 @@ jobs:
         run: |
           git clone --depth=1 -b "${{ inputs.kernel_branch }}" "${{ inputs.kernel_repo }}" kernel-a9
 
+      - name: Patch hdmitx BL31 SMC calls for Android 6.0.1 BL31 compatibility
+        working-directory: kernel-a9
+        run: |
+          python3 - << 'PY'
+          import pathlib, re
+
+          root = pathlib.Path("drivers/amlogic/media/vout/hdmitx")
+          pat = re.compile(r'arm_smccc_smc\s*\([^;]*?&\s*([A-Za-z0-9_]+)\s*\)\s*;', re.DOTALL)
+          patched = 0
+          for p in sorted(root.rglob("*.c")):
+              txt = p.read_text(errors="ignore")
+              if "arm_smccc_smc" not in txt:
+                  continue
+              new_txt, n = pat.subn(r'memset(&\1, 0, sizeof(\1)); /* bypassed BL31 SMC for A6 BL31 */', txt)
+              if n > 0:
+                  p.write_text(new_txt)
+                  print(f"Patched {n} arm_smccc_smc call(s) in {p}")
+                  patched += n
+          print(f"Total hdmitx SMC calls bypassed: {patched}")
+          PY
+
       - name: Configure Kernel 4.9 (ARM64 + extra features)
         working-directory: kernel-a9
         run: |
@@ -64,11 +85,12 @@ jobs:
           scripts/config --disable CONFIG_LOCALVERSION_AUTO
           # Pastikan fitur TUN (VPN/Tailscale) aktif
           scripts/config --enable CONFIG_TUN || true
-          # Lewati 3 driver BL31 SMC Android 9 via built-in cmdline (tanpa memutus dependensi simbol driver Amlogic)
+          # Lewati driver BL31 SMC, HDMI-CEC, SPDIF, HDCP, dan WDT via built-in cmdline
           scripts/config --enable CONFIG_CMDLINE_EXTEND || true
-          scripts/config --set-str CONFIG_CMDLINE "initcall_blacklist=meson_cpuinfo_init,meson_securitykey_init,meson_pm_init"
-          # Nonaktifkan hardware watchdog meson_wdt agar tidak reset di detik ke-12 saat SD card retry
+          scripts/config --set-str CONFIG_CMDLINE "initcall_blacklist=meson_cpuinfo_init,meson_securitykey_init,meson_pm_init,cec_init,aml_dai_spdif_init,aml_wdt_driver_init,hdmitx_hdcp_init"
+          # Nonaktifkan hardware watchdog agar tidak reset saat boot
           scripts/config --disable CONFIG_AMLOGIC_GX_WDT || true
+          scripts/config --disable CONFIG_AMLOGIC_WATCHDOG || true
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" olddefconfig
           KREL=$(make -s ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" kernelrelease)
           echo "KERNEL_RELEASE=${KREL}" >> "$GITHUB_ENV"
