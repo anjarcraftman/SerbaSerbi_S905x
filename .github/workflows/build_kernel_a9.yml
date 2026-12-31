@@ -16,9 +16,14 @@ on:
         required: true
         default: "kvim_defconfig"
       localversion:
-        description: "Suffix nama kernel (contoh: -anjay -> 4.9.xx-anjay)"
-        required: true
+        description: "Suffix nama kernel (contoh: -anjay -> 4.9.113-anjay; kosongkan untuk 4.9.113 murni)"
+        required: false
         default: "-anjay"
+      build_mali:
+        description: "Compile driver GPU Mali-450 Utgard (mali.ko)"
+        type: boolean
+        required: true
+        default: true
       build_rtl8189fs:
         description: "Compile out-of-tree driver 8189fs.ko (RTL8189FTV)"
         type: boolean
@@ -51,8 +56,10 @@ jobs:
       - name: Configure Kernel 4.9 (ARM64 + extra features)
         working-directory: kernel-a9
         run: |
+          # Cegah scripts/setlocalversion menambahkan tanda '+' di belakang versi kernel
+          touch .scmversion
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" "${{ inputs.defconfig }}"
-          # Set nama kernel menjadi 4.9.xx-anjay (tanpa hash git otomatis)
+          # Set nama kernel sesuai input localversion (kosong = 4.9.113 murni)
           scripts/config --set-str CONFIG_LOCALVERSION "${{ inputs.localversion }}"
           scripts/config --disable CONFIG_LOCALVERSION_AUTO
           # Pastikan fitur TUN (VPN/Tailscale) aktif
@@ -90,6 +97,28 @@ jobs:
             modinfo 8189fs.ko | grep -E 'filename|vermagic|depends' || true
           fi
 
+      - name: Build out-of-tree Mali-450 Utgard GPU driver (mali.ko)
+        if: ${{ inputs.build_mali }}
+        run: |
+          git clone --depth=1 -b khadas-vims-pie \
+            https://github.com/khadas/android_vendor_amlogic_gpu.git aml-gpu
+          UTGARD_DIR=$(find aml-gpu -maxdepth 3 -type d -name 'utgard' | head -n 1)
+          if [ -n "$UTGARD_DIR" ]; then
+            echo "Building Mali Utgard from: $UTGARD_DIR"
+            make -C "$UTGARD_DIR" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+              KDIR="$PWD/kernel-a9" KERNEL_DIR="$PWD/kernel-a9" \
+              TARGET_PLATFORM=meson_gxl BUILD=release \
+              EXTRA_CFLAGS="-Wno-error" -j$(nproc) || {
+                echo "::warning::Build mali.ko gagal, cek log untuk penyesuaian Makefile."
+                exit 0
+              }
+            MALI_KO=$(find aml-gpu -name 'mali.ko' | head -n 1)
+            if [ -n "$MALI_KO" ]; then
+              cp "$MALI_KO" aml-gpu/mali.ko
+              modinfo aml-gpu/mali.ko | grep -E 'filename|vermagic|depends' || true
+            fi
+          fi
+
       - name: Package Kernel, DTB & Modules
         run: |
           mkdir -p out/dtb out/modules
@@ -100,10 +129,13 @@ jobs:
           if [ -f rtl8189fs/8189fs.ko ]; then
             cp rtl8189fs/8189fs.ko out/
           fi
+          if [ -f aml-gpu/mali.ko ]; then
+            cp aml-gpu/mali.ko out/
+          fi
           tar -czf out/modules.tar.gz -C out/modules .
           rm -rf out/modules
           ls -lh out/ out/dtb/
-          (cd out && sha256sum Image.gz modules.tar.gz $([ -f 8189fs.ko ] && echo 8189fs.ko) > SHA256.txt)
+          (cd out && sha256sum Image.gz modules.tar.gz $([ -f 8189fs.ko ] && echo 8189fs.ko) $([ -f mali.ko ] && echo mali.ko) > SHA256.txt)
 
       - name: Upload Kernel 4.9 artifacts
         uses: actions/upload-artifact@v4
@@ -114,6 +146,7 @@ jobs:
             out/dtb/
             out/modules.tar.gz
             out/8189fs.ko
+            out/mali.ko
             out/SHA256.txt
           if-no-files-found: ignore
 
@@ -142,6 +175,7 @@ jobs:
           sed -i "s/^          //; s/\${KERNEL_RELEASE}/${KERNEL_RELEASE}/g" out/RELEASE_NOTES.md
           FILES=(out/Image.gz out/modules.tar.gz out/SHA256.txt)
           [ -f out/8189fs.ko ] && FILES+=(out/8189fs.ko)
+          [ -f out/mali.ko ] && FILES+=(out/mali.ko)
           [ -f out/dtb/gxl_p212_2g.dtb ] && FILES+=(out/dtb/gxl_p212_2g.dtb)
           gh release create "$TAG" "${FILES[@]}" \
             --repo "${{ github.repository }}" \
