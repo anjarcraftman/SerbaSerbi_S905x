@@ -57,6 +57,12 @@ jobs:
           scripts/config --disable CONFIG_LOCALVERSION_AUTO
           # Pastikan fitur TUN (VPN/Tailscale) aktif
           scripts/config --enable CONFIG_TUN || true
+          # Nonaktifkan driver BL31 SMC Android 9 yang menyebabkan HARDLOCKUP/reboot pada BL31 Android 6.0.1 (HG680-P)
+          scripts/config --disable CONFIG_AMLOGIC_CPU_INFO || true
+          scripts/config --disable CONFIG_AMLOGIC_SECURITYKEY || true
+          scripts/config --disable CONFIG_AMLOGIC_GX_SUSPEND || true
+          # Nonaktifkan hardware watchdog selama tahap bring-up agar tidak reset prematur
+          scripts/config --disable CONFIG_AMLOGIC_GX_WDT || true
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" olddefconfig
           KREL=$(make -s ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" kernelrelease)
           echo "KERNEL_RELEASE=${KREL}" >> "$GITHUB_ENV"
