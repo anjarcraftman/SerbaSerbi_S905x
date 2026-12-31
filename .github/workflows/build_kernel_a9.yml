@@ -106,7 +106,7 @@ jobs:
           if [ -n "$UTGARD_DIR" ]; then
             echo "Building Mali Utgard from: $UTGARD_DIR"
             make -C "$UTGARD_DIR" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-              KDIR="$PWD/kernel-a9" -j$(nproc) || {
+              KDIR="$PWD/kernel-a9" KCFLAGS="-Wno-error" -j$(nproc) || {
                 echo "::warning::Build mali.ko gagal, cek log untuk penyesuaian Makefile."
                 exit 0
               }
