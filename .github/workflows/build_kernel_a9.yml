@@ -162,23 +162,25 @@ jobs:
             modinfo 8189fs.ko | grep -E 'filename|vermagic|depends' || true
           fi
 
-      - name: Build out-of-tree Mali-450 Utgard GPU driver (mali.ko)
+      - name: Build out-of-tree Mali-450 Utgard GPU driver (mali.ko r8p0)
         if: ${{ inputs.build_mali }}
         run: |
           git clone --depth=1 -b khadas-vims-pie \
             https://github.com/khadas/android_vendor_amlogic_gpu.git aml-gpu
           UTGARD_DIR=$(find aml-gpu -maxdepth 3 -type d -name 'utgard' | head -n 1)
           if [ -n "$UTGARD_DIR" ]; then
-            echo "Building Mali Utgard from: $UTGARD_DIR"
+            echo "Building Mali Utgard r8p0 from: $UTGARD_DIR"
+            # Aktifkan CONFIG_MALI_DMA_BUF_FENCE=y untuk Android 9 SurfaceFlinger Sync Fence
+            sed -i 's/CONFIG_MALI400=$(MALI400) modules/CONFIG_MALI400=$(MALI400) CONFIG_MALI_DMA_BUF_FENCE=y modules/' "$UTGARD_DIR/Makefile"
             make -C "$UTGARD_DIR" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-              KDIR="$PWD/kernel-a9" KCFLAGS="-Wno-error" -j$(nproc) || {
+              KDIR="$PWD/kernel-a9" GPU_DRV_VERSION=r8p0 KCFLAGS="-Wno-error" -j$(nproc) || {
                 echo "::warning::Build mali.ko gagal, cek log untuk penyesuaian Makefile."
                 exit 0
               }
             MALI_KO=$(find aml-gpu -name 'mali.ko' | head -n 1)
             if [ -n "$MALI_KO" ]; then
               cp "$MALI_KO" aml-gpu/mali.ko
-              modinfo aml-gpu/mali.ko | grep -E 'filename|vermagic|depends' || true
+              modinfo aml-gpu/mali.ko | grep -E 'filename|vermagic|depends|version' || true
             fi
           fi
 
