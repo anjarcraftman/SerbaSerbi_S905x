@@ -159,8 +159,7 @@ jobs:
           cd rtl8189fs
           # Fix recursive ccflags-y <-> EXTRA_CFLAGS di Kernel 4.9 scripts/Makefile.lib
           sed -i 's/^EXTRA_CFLAGS += \$(ccflags-y)/# EXTRA_CFLAGS += $(ccflags-y)/' Makefile
-          # Aktifkan CONFIG_P2P & CONFIG_CONCURRENT_MODE di include/autoconf.h agar 8189fs.ko membuat wlan0 + p2p0 untuk Android 9
-          sed -i 's|/\* #define CONFIG_P2P \*/|#define CONFIG_P2P|' include/autoconf.h
+          # Aktifkan CONFIG_CONCURRENT_MODE saja di include/autoconf.h (tanpa CONFIG_P2P agar tidak error Unknown symbol p2p_protocol_wk_hdl)
           sed -i 's|/\* #define CONFIG_CONCURRENT_MODE \*/|#define CONFIG_CONCURRENT_MODE|' include/autoconf.h
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             KSRC="$PWD/../kernel-a9" \
