@@ -66,9 +66,9 @@ jobs:
               txt = p.read_text(errors="ignore")
               if "arm_smccc_smc" not in txt:
                   continue
-              # JANGAN sentuh mach_reg.c (hdmitx_rd_reg/hdmitx_wr_reg butuh SMC untuk akses register DWC HDMI!)
-              if p.name == "mach_reg.c":
-                  print(f"Skipping DWC register SMC in {p}")
+              # HANYA patch file HDCP; biarkan reg_ops.c / mach_reg.c / hdmi_tx_hw.c (akses register DWC HDMI) tetap utuh!
+              if "hdcp" not in p.name.lower():
+                  print(f"Keeping non-HDCP SMC intact in {p}")
                   continue
               new_txt, n = pat.subn(r'memset(&\1, 0, sizeof(\1)); /* bypassed HDCP BL31 SMC for A6 BL31 */', txt)
               if n > 0:
