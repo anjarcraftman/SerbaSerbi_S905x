@@ -222,14 +222,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="s905x-kernel-${KERNEL_RELEASE}"
+          KVER="${KERNEL_RELEASE%%-*}"
+          KVER="${KVER%+}"
+          TAG="s905x-kernel-${KVER}"
           cat << 'EOF' > out/RELEASE_NOTES.md
           ## Amlogic S905X (GXL) Linux Kernel 4.9 - Android 9
 
           Build kernel Linux 4.9 untuk perangkat berbasis SoC Amlogic S905X (GXL / P212, RAM 2 GB) dengan modul GPU Mali-450 (`mali.ko` r8p0 + Android Sync Fence) dan Wi-Fi Realtek RTL8189FS/FTV (`8189fs.ko` + concurrent mode).
 
           ### Informasi Build
-          - Kernel Release: `${KERNEL_RELEASE}`
+          - Kernel Version: `${KVER}`
           - Defconfig: `${{ inputs.defconfig }}`
           - Driver GPU: `mali.ko` (`utgard/r8p0`, `CONFIG_MALI_DMA_BUF_FENCE=y`)
           - Driver Wi-Fi: `8189fs.ko` (referensi `${{ inputs.rtl8189fs_ref }}`, `CONFIG_CONCURRENT_MODE=y`)
@@ -242,8 +244,8 @@ jobs:
 
           Penyesuaian dapat dilakukan langsung pada berkas DTB masing-masing perangkat tanpa perlu melakukan kompilasi ulang kernel.
           EOF
-          sed -i "s/^          //; s/\${KERNEL_RELEASE}/${KERNEL_RELEASE}/g" out/RELEASE_NOTES.md
-          ZIP_FILE="out/s905x-kernel-${KERNEL_RELEASE}.zip"
+          sed -i "s/^          //; s/\${KVER}/${KVER}/g" out/RELEASE_NOTES.md
+          ZIP_FILE="out/s905x-kernel-${KVER}.zip"
           python3 -m zipfile -c "$ZIP_FILE" \
             out/Image.gz \
             out/modules.tar.gz \
@@ -255,5 +257,5 @@ jobs:
           gh release delete "$TAG" --repo "${{ github.repository }}" --cleanup-tag --yes 2>/dev/null || true
           gh release create "$TAG" "$ZIP_FILE" \
             --repo "${{ github.repository }}" \
-            --title "Amlogic S905X Kernel ${KERNEL_RELEASE}" \
+            --title "Amlogic S905X Kernel ${KVER}" \
             --notes-file out/RELEASE_NOTES.md
