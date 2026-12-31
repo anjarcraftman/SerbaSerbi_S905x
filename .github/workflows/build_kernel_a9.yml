@@ -53,29 +53,46 @@ jobs:
         run: |
           git clone --depth=1 -b "${{ inputs.kernel_branch }}" "${{ inputs.kernel_repo }}" kernel-a9
 
-      - name: Patch hdmitx HDCP BL31 SMC calls (keep DWC register SMC intact)
+      - name: Patch hdmitx reg_ops.c to use direct GXL MMIO instead of BL31 SMC
         working-directory: kernel-a9
         run: |
           python3 - << 'PY'
           import pathlib, re
 
-          root = pathlib.Path("drivers/amlogic/media/vout/hdmitx")
-          pat = re.compile(r'arm_smccc_smc\s*\([^;]*?&\s*([A-Za-z0-9_]+)\s*\)\s*;', re.DOTALL)
-          patched = 0
-          for p in sorted(root.rglob("*.c")):
-              txt = p.read_text(errors="ignore")
-              if "arm_smccc_smc" not in txt:
-                  continue
-              # HANYA patch file HDCP; biarkan reg_ops.c / mach_reg.c / hdmi_tx_hw.c (akses register DWC HDMI) tetap utuh!
-              if "hdcp" not in p.name.lower():
-                  print(f"Keeping non-HDCP SMC intact in {p}")
-                  continue
-              new_txt, n = pat.subn(r'memset(&\1, 0, sizeof(\1)); /* bypassed HDCP BL31 SMC for A6 BL31 */', txt)
-              if n > 0:
-                  p.write_text(new_txt)
-                  print(f"Patched {n} arm_smccc_smc call(s) in {p}")
-                  patched += n
-          print(f"Total hdmitx HDCP SMC calls bypassed: {patched}")
+          p = pathlib.Path("drivers/amlogic/media/vout/hdmitx/hdmi_tx_20/hw/reg_ops.c")
+          txt = p.read_text()
+
+          # Ganti SMC 0x82000018 (hdmitx_rd_reg_normal) dengan direct MMIO via HDMITX_REG_IDX (0xc883a000)
+          rd_old = re.compile(
+              r'arm_smccc_smc\s*\(\s*0x82000018\s*,[^;]+;\s*data\s*=\s*\(unsigned int\)\(\(res\.a0\)&0xffffffff\);',
+              re.DOTALL
+          )
+          rd_new = '''{
+              unsigned int port = (addr & 0x10000000) ? 0x10 : 0x00;
+              void __iomem *base = map[HDMITX_REG_IDX].p;
+              writel(addr & 0xffff, base + port);
+              writel(addr & 0xffff, base + port);
+              data = readl(base + port + 0x04);
+          }'''
+          txt, n_rd = rd_old.subn(rd_new, txt)
+
+          # Ganti SMC 0x82000019 (hdmitx_wr_reg_normal) dengan direct MMIO via HDMITX_REG_IDX (0xc883a000)
+          wr_old = re.compile(
+              r'arm_smccc_smc\s*\(\s*0x82000019\s*,[^;]+;',
+              re.DOTALL
+          )
+          wr_new = '''{
+              unsigned int port = (addr & 0x10000000) ? 0x10 : 0x00;
+              void __iomem *base = map[HDMITX_REG_IDX].p;
+              writel(addr & 0xffff, base + port);
+              writel(addr & 0xffff, base + port);
+              writel(data, base + port + 0x04);
+          }'''
+          txt, n_wr = wr_old.subn(wr_new, txt)
+
+          assert n_rd == 1 and n_wr == 1, f"Patch gagal: n_rd={n_rd}, n_wr={n_wr}"
+          p.write_text(txt)
+          print(f"Patched reg_ops.c: rd={n_rd}, wr={n_wr} (GXL direct MMIO 0xc883a000)")
           PY
 
       - name: Configure Kernel 4.9 (ARM64 + extra features)
