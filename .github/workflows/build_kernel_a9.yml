@@ -33,6 +33,11 @@ on:
         description: "Tag/branch repo Driver_rtl8189fs_for_HG680P_Wifion"
         required: true
         default: "v1.0.6"
+      publish_release:
+        description: "Publish ke GitHub Releases (matikan saat testing agar Releases tetap bersih)"
+        type: boolean
+        required: true
+        default: false
 
 jobs:
   build-kernel-a9:
@@ -93,6 +98,21 @@ jobs:
           assert n_rd == 1 and n_wr == 1, f"Patch gagal: n_rd={n_rd}, n_wr={n_wr}"
           p.write_text(txt)
           print(f"Patched reg_ops.c: rd={n_rd}, wr={n_wr} (GXL direct MMIO 0xc883a000)")
+
+          # Bypass semua sisa arm_smccc_smc (HDCP/misc) di file hdmitx lainnya
+          root = pathlib.Path("drivers/amlogic/media/vout/hdmitx")
+          pat = re.compile(r'arm_smccc_smc\s*\([^;]*?&\s*([A-Za-z0-9_]+)\s*\)\s*;', re.DOTALL)
+          other_patched = 0
+          for fp in sorted(root.rglob("*.c")):
+              t = fp.read_text(errors="ignore")
+              if "arm_smccc_smc" not in t:
+                  continue
+              new_t, n = pat.subn(r'memset(&\1, 0, sizeof(\1)); /* bypassed remaining hdmitx SMC */', t)
+              if n > 0:
+                  fp.write_text(new_t)
+                  print(f"Bypassed {n} remaining SMC call(s) in {fp}")
+                  other_patched += n
+          print(f"Total other hdmitx SMC calls bypassed: {other_patched}")
           PY
 
       - name: Configure Kernel 4.9 (ARM64 + extra features)
@@ -194,6 +214,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Publish GitHub Release
+        if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
