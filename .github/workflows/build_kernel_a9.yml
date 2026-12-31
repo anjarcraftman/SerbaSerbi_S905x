@@ -67,6 +67,8 @@ jobs:
           # Lewati 3 driver BL31 SMC Android 9 via built-in cmdline (tanpa memutus dependensi simbol driver Amlogic)
           scripts/config --enable CONFIG_CMDLINE_EXTEND || true
           scripts/config --set-str CONFIG_CMDLINE "initcall_blacklist=meson_cpuinfo_init,meson_securitykey_init,meson_pm_init"
+          # Nonaktifkan hardware watchdog meson_wdt agar tidak reset di detik ke-12 saat SD card retry
+          scripts/config --disable CONFIG_AMLOGIC_GX_WDT || true
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" olddefconfig
           KREL=$(make -s ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC="gcc -fcommon" kernelrelease)
           echo "KERNEL_RELEASE=${KREL}" >> "$GITHUB_ENV"
