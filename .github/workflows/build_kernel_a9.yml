@@ -126,9 +126,9 @@ jobs:
           scripts/config --disable CONFIG_LOCALVERSION_AUTO
           # Pastikan fitur TUN (VPN/Tailscale) aktif
           scripts/config --enable CONFIG_TUN || true
-          # Lewati driver BL31 SMC, HDMI-CEC, HDCP, dan WDT via built-in cmdline (aml_dai_spdif_init diaktifkan lagi untuk Audio HDMI)
+          # Lewati driver BL31 SMC, HDMI-CEC, SPDIF, HDCP, dan WDT via built-in cmdline
           scripts/config --enable CONFIG_CMDLINE_EXTEND || true
-          scripts/config --set-str CONFIG_CMDLINE "initcall_blacklist=meson_cpuinfo_init,meson_securitykey_init,meson_pm_init,cec_init,aml_wdt_driver_init,hdmitx_hdcp_init"
+          scripts/config --set-str CONFIG_CMDLINE "initcall_blacklist=meson_cpuinfo_init,meson_securitykey_init,meson_pm_init,cec_init,aml_dai_spdif_init,aml_wdt_driver_init,hdmitx_hdcp_init"
           # Nonaktifkan hardware watchdog agar tidak reset saat boot
           scripts/config --disable CONFIG_AMLOGIC_GX_WDT || true
           scripts/config --disable CONFIG_AMLOGIC_WATCHDOG || true
@@ -151,8 +151,9 @@ jobs:
           cd rtl8189fs
           # Fix recursive ccflags-y <-> EXTRA_CFLAGS di Kernel 4.9 scripts/Makefile.lib
           sed -i 's/^EXTRA_CFLAGS += \$(ccflags-y)/# EXTRA_CFLAGS += $(ccflags-y)/' Makefile
-          # Aktifkan CONFIG_CONCURRENT_MODE=y agar 8189fs.ko membuat wlan0 + p2p0 untuk wpa_supplicant Android 9
-          sed -i 's/^CONFIG_CONCURRENT_MODE\s*=\s*n/CONFIG_CONCURRENT_MODE = y/' Makefile
+          # Aktifkan CONFIG_P2P & CONFIG_CONCURRENT_MODE di include/autoconf.h agar 8189fs.ko membuat wlan0 + p2p0 untuk Android 9
+          sed -i 's|/\* #define CONFIG_P2P \*/|#define CONFIG_P2P|' include/autoconf.h
+          sed -i 's|/\* #define CONFIG_CONCURRENT_MODE \*/|#define CONFIG_CONCURRENT_MODE|' include/autoconf.h
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             KSRC="$PWD/../kernel-a9" \
             KCFLAGS="-Wno-error" \
